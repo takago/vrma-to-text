@@ -1,0 +1,23 @@
+services:
+  vrma-to-text:
+    build:
+      context: .
+      args:
+        TORCH_BUILD: cpu
+    init: true
+    restart: unless-stopped
+    user: "${VRMA_UID:-1000}:${VRMA_GID:-1000}"
+    ports:
+      - "${VRMA_HOST:-127.0.0.1}:${VRMA_PORT:-28002}:28002"
+    environment:
+      VRMA_TO_TEXT_API_KEY: "${VRMA_TO_TEXT_API_KEY:?Set VRMA_TO_TEXT_API_KEY in .env}"
+      VRMA_MODE: "${VRMA_MODE:-m2t}"
+      VRMA_DEVICE: cpu
+      VRMA_OFFLINE: "${VRMA_OFFLINE:-0}"
+    volumes:
+      - type: bind
+        source: "${VRMA_MODEL_DIR:-./models}"
+        target: /models
+        bind:
+          create_host_path: false
+    stop_grace_period: 60s

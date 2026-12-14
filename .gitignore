@@ -7,3 +7,7 @@ __pycache__/
 *.pth
 *.bin
 *.pyc
+
+.env
+.env.*
+!.env.example

@@ -8,6 +8,7 @@ VRMアニメーション（`.vrma`）を読み取り，身体の動きを英語�
 
 | 目的 | 使い方 |
 |---|---|
+| コンテナでAPIを起動する | [Docker Compose](#docker-compose) |
 | ファイルを1本ずつ解析する | [CLI](#cli) |
 | モデルを常駐させて繰り返し解析する | [REST API](#rest-api) |
 | 動作を連続で解析する | [SSEとWebSocket](#ストリーム解析) |
@@ -36,6 +37,60 @@ python vrma_to_text.py wave.vrma
 冒頭のような英文が表示されれば準備完了です．以降の例はリポジトリ直下で実行します．新しい端末では `source .venv/bin/activate` で仮想環境を有効にしてください．
 
 既定はCUDAが利用可能ならCUDA，それ以外はCPUです．`--device cpu` または `--device cuda` でも指定できます．動作確認はLinux x86_64，Python 3.12，PyTorch 2.8.0+cpu，Transformers 4.57.3です．CUDA実機は未検証です．
+
+## Docker Compose
+
+APIだけを使う場合は，ホストにPython環境を用意せずに起動できます．Linux x86_64，Docker Compose v2.30以降，OpenSSLを想定しています．既存のサーバーを同じポートで実行している場合は先に停止してください．
+
+リポジトリ直下で以下を実行します．初期化スクリプトは `models/` を作成し，ランダムなAPIキーと実行ユーザーのUID・GIDを `.env` に保存します．既存の `.env` は上書きしません．
+
+```bash
+sh docker-init.sh
+```
+
+### CPUで起動
+
+```bash
+docker compose up -d --build
+docker compose logs -f
+```
+
+### NVIDIA GPUで起動
+
+NVIDIA Container ToolkitとCUDA 12.8対応のドライバーを用意してください．GPU版ではPyTorchのcu128ビルドを使用します．GPUが使えない場合は起動に失敗します．
+
+```bash
+docker compose -f compose.yaml -f compose.gpu.yaml up -d --build
+docker compose logs -f
+```
+
+ログに `Application startup complete` が表示されたら，Ctrl+Cでログ表示だけを終了します．CPU版とGPU版を切り替えるときは，使用する構成で再ビルドしてください．
+
+### 接続確認
+
+初期化直後の設定で，リポジトリ直下から実行する例です．Docker起動では全エンドポイントに認証が必要です．以降のcurl例にも同じ認証ヘッダーを追加してください．
+
+```bash
+export VRMA_TO_TEXT_API_KEY="$(sed -n 's/^VRMA_TO_TEXT_API_KEY=//p' .env)"
+curl -fsS -H "Authorization: Bearer $VRMA_TO_TEXT_API_KEY" http://127.0.0.1:28002/health
+curl -fsSN -H "Authorization: Bearer $VRMA_TO_TEXT_API_KEY" -F file=@wave.vrma http://127.0.0.1:28002/v1/motions/stream
+docker compose exec vrma-to-text python realtime_client.py
+```
+
+### 設定とモデルの保存
+
+| `.env` の項目 | 既定値 | 用途 |
+|---|---|---|
+| `VRMA_MODE` | `m2t` | 通常版は `m2t`，詳細版は `m2dt`，両方は `both` |
+| `VRMA_MODEL_DIR` | `./models` | ホスト側の既存ディレクトリをコンテナの `/models` にマウント |
+| `VRMA_OFFLINE` | `0` | `1` では起動時にモデルを取得せず，ファイルの整合性のみ確認 |
+| `VRMA_HOST` | `127.0.0.1` | ホスト側の公開アドレス |
+| `VRMA_PORT` | `28002` | ホスト側のポート |
+| `VRMA_UID`，`VRMA_GID` | 初期化時のユーザー | モデル保存先に書き込み可能なユーザーを指定 |
+
+起動時に必要なファイルのSHA-256を検証し，不足分だけを取得します．既存のCLIと同じモデルを利用できます．重みとAPIキーはイメージに含めません．`.env` を変更したら，選択した構成の起動コマンドを再実行してください．同名のシェル環境変数は `.env` より優先されます．
+
+停止には `docker compose down` を使います．ホスト上のモデルは残ります．同じComposeネットワーク内の別サービスからは `http://vrma-to-text:28002` で接続できます．
 
 ## CLI
 

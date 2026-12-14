@@ -1,0 +1,10 @@
+**
+!requirements.txt
+!requirements-api.txt
+!vrma_to_text/
+!vrma_to_text/*.py
+!vrma_to_text/weights.json
+!wave.vrma
+!vrma_to_text.py
+!realtime_client.py
+!make_sample.py

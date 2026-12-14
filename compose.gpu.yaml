@@ -1,0 +1,9 @@
+services:
+  vrma-to-text:
+    build:
+      args:
+        TORCH_BUILD: cu128
+    gpus: all
+    environment:
+      VRMA_DEVICE: cuda
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
