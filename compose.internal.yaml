@@ -1,0 +1,26 @@
+services:
+  vrma-to-text:
+    build:
+      context: .
+      args:
+        TORCH_BUILD: cpu
+    init: true
+    restart: unless-stopped
+    user: "${VRMA_UID:-1000}:${VRMA_GID:-1000}"
+    networks: [motion-backends]
+    environment:
+      MOTION_INTERNAL: "1"
+      VRMA_MODE: "${VRMA_MODE:-m2t}"
+      VRMA_DEVICE: cpu
+      VRMA_OFFLINE: "${VRMA_OFFLINE:-0}"
+    volumes:
+      - type: bind
+        source: "${VRMA_MODEL_DIR:-./models}"
+        target: /models
+        bind:
+          create_host_path: false
+    stop_grace_period: 60s
+networks:
+  motion-backends:
+    external: true
+    name: "${MOTION_NETWORK:-motion-backends}"

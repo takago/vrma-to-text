@@ -68,7 +68,7 @@ docker compose logs -f
 
 ### 接続確認
 
-初期化直後の設定で，リポジトリ直下から実行する例です．Docker起動では全エンドポイントに認証が必要です．以降のcurl例にも同じ認証ヘッダーを追加してください．
+初期化直後の設定で，リポジトリ直下から実行する例です．通常のDocker起動では全エンドポイントに認証が必要です．以降のcurl例にも同じ認証ヘッダーを追加してください．
 
 ```bash
 export VRMA_TO_TEXT_API_KEY="$(sed -n 's/^VRMA_TO_TEXT_API_KEY=//p' .env)"
@@ -91,6 +91,51 @@ docker compose exec vrma-to-text python realtime_client.py
 起動時に必要なファイルのSHA-256を検証し，不足分だけを取得します．既存のCLIと同じモデルを利用できます．重みとAPIキーはイメージに含めません．`.env` を変更したら，選択した構成の起動コマンドを再実行してください．同名のシェル環境変数は `.env` より優先されます．
 
 停止には `docker compose down` を使います．ホスト上のモデルは残ります．同じComposeネットワーク内の別サービスからは `http://vrma-to-text:28002` で接続できます．
+
+## Motion-API向けの内部接続
+
+単独運用と内部運用のどちらかを選びます．通常の `compose.yaml` は従来どおりキー必須です．内部用の `compose.internal.yaml` は単独で指定してください．通常版と重ねるとポート公開の設定が残るため，併用しないでください．
+
+内部用は `MOTION_INTERNAL=1` を明示し，ポートをホストに公開しません．キーを同時に渡すと起動を拒否します．Origin付きのブラウザー要求も拒否します．接続時のHostには以下のサービス名を使用してください．
+
+| サービス | アドレス | API |
+|---|---|---|
+| 生成 | `http://text-to-vrma:8787` | `POST /v1/motions`（JSON入力，VRMAまたはNDJSON出力） |
+| 認識 | `http://vrma-to-text:28002` | `POST /v1/motions/describe`（multipart入力，JSON出力），`POST /v1/motions/stream`（SSE出力） |
+| 連続認識 | `ws://vrma-to-text:28002` | `/v1/motions/realtime`（独立したVRMAを時系列で送信） |
+
+`GET /health` は両サービスで使用できます．生成のNDJSONの途中データはVRMAではありません．完成したバイナリを渡すには `format=vrma` と `stream=false` を指定します．
+
+### 起動
+
+同じDockerホスト上で，管理下のサービスだけを接続する専用ブリッジを一度作成します．
+
+```bash
+docker network create motion-backends
+```
+
+既定のネットワーク名は `MOTION_NETWORK` で両サービス共通に変更できます．Composeの `external: true` は作成済みネットワークを共有する指定です．初回モデル取得のため外向き通信は許可されます．同じネットワークのコンテナやDockerホストからはキーなしで利用できるため，信頼できないサービスを接続しないでください．別ホスト経由の利用には通常版と認証を使ってください．
+
+このリポジトリ直下で実行します．既存のモデルを再利用するには `VRMA_MODEL_DIR` に書き込み可能な保存先を指定します．コンテナ内のUID・GIDは既定で1000です．
+
+```bash
+mkdir -p models
+export VRMA_UID=$(id -u) VRMA_GID=$(id -g)
+docker compose -f compose.internal.yaml up -d --build --wait --wait-timeout 1800
+docker compose -f compose.internal.yaml exec vrma-to-text python realtime_client.py
+```
+
+認識にもGPUを使用する場合は起動時に `-f compose.internal.yaml -f compose.gpu.yaml` を指定してください．停止は `docker compose -f compose.internal.yaml down` です．
+
+### 生成から認識までの結合テスト
+
+両サービスがhealthyになったら実行します．ホストのスクリプトを標準入力から渡すため，コンテナ内へのコピーは不要です．
+
+```bash
+docker compose -f compose.internal.yaml exec -T vrma-to-text python - < check_backends.py
+```
+
+ARDYに右手を振る4秒の動作を要求し，VRMAを認識側へ送ります．SSEで説明文と終了通知を受信すると `OK` が表示されます．説明の妥当性は表示内容から判断してください．
 
 ## CLI
 
@@ -260,7 +305,7 @@ python -m pytest -q
 TEST_MODELS=./models python -m pytest -q
 ```
 
-前者はモデル不要の26件，後者はCPU上の実モデル2件を加えた28件です．
+前者はモデル不要の27件，後者はCPU上の実モデル2件を加えた29件です．
 
 ## 配布元と利用条件
 

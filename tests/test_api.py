@@ -127,3 +127,29 @@ def test_reject_file_argument(monkeypatch):
     )
     with pytest.raises(ValueError, match="Unexpected tool"):
         llm.chat(WAVE, "動作は？", "model", "http://llm/v1", "http://motion")
+
+
+def test_internal_mode(monkeypatch):
+    from starlette.websockets import WebSocketDisconnect
+
+    monkeypatch.setattr(
+        server, "Captioner", lambda *args: SimpleNamespace(device="cpu")
+    )
+    with pytest.raises(ValueError):
+        server.create_app(internal=True, key="conflict")
+    with TestClient(
+        server.create_app(internal=True), base_url="http://vrma-to-text:28002"
+    ) as c:
+        assert c.get("/health").status_code == 200
+        assert (
+            c.get("/health", headers={"Origin": "http://localhost"}).status_code == 403
+        )
+        assert c.get("/health", headers={"Host": "external.example"}).status_code == 403
+        with pytest.raises(WebSocketDisconnect):
+            with c.websocket_connect("ws://external.example/v1/motions/realtime"):
+                pass
+        with c.websocket_connect("ws://vrma-to-text:28002/v1/motions/realtime") as ws:
+            assert ws.receive_json()["type"] == "ready"
+            ws.send_json({"type": "end"})
+            assert ws.receive_json()["type"] == "done"
+            assert ws.receive()["code"] == 1000

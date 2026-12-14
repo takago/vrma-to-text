@@ -32,11 +32,25 @@ LOG = logging.getLogger("uvicorn.error")
 class Gate:
     """Check credentials and bound request sizes before handling multipart data."""
 
-    def __init__(self, app, key):
+    def __init__(self, app, key, internal):
+        self.internal = internal
         self.app = app
         self.key = f"Bearer {key}".encode() if key else None
 
     async def __call__(self, scope, receive, send):
+        if self.internal and scope["type"] in ("http", "websocket"):
+            headers = Headers(scope=scope)
+            host = headers.get("host", "").lower().split(":", 1)[0]
+            if "origin" in headers or host not in (
+                "vrma-to-text",
+                "localhost",
+                "127.0.0.1",
+            ):
+                if scope["type"] == "websocket":
+                    return await send({"type": "websocket.close", "code": 1008})
+                return await JSONResponse({"detail": "Internal clients only"}, 403)(
+                    scope, receive, send
+                )
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         headers = Headers(scope=scope)
@@ -102,7 +116,9 @@ def describe(engine, data, detailed):
     )
 
 
-def create_app(models=DEFAULT, device="auto", mode="m2t", key=None):
+def create_app(models=DEFAULT, device="auto", mode="m2t", key=None, internal=False):
+    if key and internal:
+        raise ValueError("Internal mode conflicts with API key")
     engines = {}
     pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="caption")
     capacity = asyncio.Semaphore(4)
@@ -121,7 +137,7 @@ def create_app(models=DEFAULT, device="auto", mode="m2t", key=None):
             engines.clear()
 
     app = FastAPI(title="vrma-to-text", version=__version__, lifespan=lifespan)
-    app.add_middleware(Gate, key=key)
+    app.add_middleware(Gate, key=key, internal=internal)
 
     @app.get("/health")
     async def health():
@@ -183,10 +199,15 @@ def main():
     parser.add_argument("--models", type=Path, default=DEFAULT)
     args = parser.parse_args()
     key = os.environ.get("VRMA_TO_TEXT_API_KEY", "").strip()
-    if args.host not in ("127.0.0.1", "::1", "localhost") and not key:
+    internal = os.getenv("MOTION_INTERNAL") == "1"
+    if internal and key:
+        parser.error("Internal mode conflicts with API key")
+    if internal:
+        LOG.warning("Internal API without authentication. Do not publish this port.")
+    if args.host not in ("127.0.0.1", "::1", "localhost") and not key and not internal:
         parser.error("Set VRMA_TO_TEXT_API_KEY for non-loopback hosts")
     uvicorn.run(
-        create_app(args.models, args.device, args.mode, key),
+        create_app(args.models, args.device, args.mode, key, internal),
         host=args.host,
         port=args.port,
         access_log=False,
