@@ -1,30 +1,88 @@
-# vrma-to-text v0.5.0
+# vrma-to-text
 
-VRMAの身体動作を英語で説明する独立したPython CLI・REST APIです．標準では短い説明（M2T），`--detailed` では動作指示の列（M2DT）を生成します．追加学習，外部LLM，FusionVRM，text-to-vrmaの起動は不要です．入力ファイルを外部へ送信しません．
+VRMアニメーション（`.vrma`）を読み取り，身体の動きを英語で説明します．学習済みモデルをダウンロードすれば，ローカルのCPUまたはGPUで解析できます．追加学習は不要です．
 
-## v0.4.0からの更新
+同梱の [wave.vrma](wave.vrma) は右手を振って下ろす4秒間のサンプルです．通常版の出力例を示します．
 
-既存のモデルと仮想環境を再利用できます．v0.4.0の配布版をそのまま使っている場合は次のコマンドで更新できます．ソースに手を加えている場合は別ディレクトリに展開して差分を確認してください．
+> a person is waving their right hand and then puts it back down
+
+| 目的 | 使い方 |
+|---|---|
+| ファイルを1本ずつ解析する | [CLI](#cli) |
+| モデルを常駐させて繰り返し解析する | [REST API](#rest-api) |
+| 動きについて日本語で質問する | [Function Calling](#function-calling) |
+
+CLIとREST APIは単独で使えます．Function Callingを使う場合のみ，別途OpenAI互換のLLMが必要です．
+
+## クイックスタート
+
+LinuxとPython 3.12で通常版（M2T）を試す手順です．初回はGoogle DriveとHugging Faceから約0.97 GBのモデル関連ファイルを取得します．
+
+CUDAを使う場合は以下のCPU版torchの行を，環境に対応した[PyTorchのインストールコマンド](https://pytorch.org/get-started/locally/)に置き換えます．
 
 ```bash
-cd ~/Downloads
-unzip -o vrma-to-text-v0.5.0.zip
+git clone https://github.com/takago/vrma-to-text.git
 cd vrma-to-text
+python3.12 -m venv .venv
 source .venv/bin/activate
-python -m pip install -r requirements-api.txt
-python -m vrma_to_text.server --mode both
+python -m pip install --upgrade pip
+python -m pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cpu
+python -m pip install -r requirements.txt
+python -m vrma_to_text.weights --mode m2t
+python vrma_to_text.py wave.vrma
 ```
 
-新規導入では先に下記の「起動」で仮想環境と重みを準備し，追加で requirements-api.txt をインストールします．CLI単体はAPI依存パッケージ不要です．
+冒頭のような英文が表示されれば準備完了です．以降の例はリポジトリ直下で実行します．新しい端末では `source .venv/bin/activate` で仮想環境を有効にしてください．
 
-## 常駐REST API
+既定はCUDAが利用可能ならCUDA，それ以外はCPUです．`--device cpu` または `--device cuda` でも指定できます．動作確認はLinux x86_64，Python 3.12，PyTorch 2.8.0+cpu，Transformers 4.57.3です．CUDA実機は未検証です．
 
-既定は127.0.0.1の28002番ポートでM2Tだけを読み込みます．`--mode both` はM2TとM2DT，`--mode m2dt` は詳細版だけをロードします．`--models` と `--device` はCLIと共通です．起動時の読み込み完了後に別端末から実行します．
+## CLI
+
+短い説明には通常版（M2T）を使います．動作の手順を詳しく読みたい場合は，詳細版（M2DT）を追加します．両方のモデル関連ファイルは合計約1.87 GBです．
 
 ```bash
-cd ~/Downloads/vrma-to-text
+python -m vrma_to_text.weights --mode m2dt
+python vrma_to_text.py wave.vrma --detailed
+```
+
+詳細版の先頭は次の通りです．
+
+> Raise your right arm to shoulder level and bend your right elbow. Move your left hand to your left thigh.
+
+詳細版では左手を動かしていないのに同様の指示が繰り返されました．左右，姿勢，順序の誤りもあり得ます．概略の読み取りには通常版を推奨します．詳細版の改行はモデルが生成した区切りで，時刻や関節の実測値を表しません．`<Motionless>` は静止を示すモデル出力です．
+
+### JSON，トークン，特徴量の出力
+
+```bash
+python vrma_to_text.py wave.vrma --json
+python vrma_to_text.py wave.vrma --tokens-only
+python vrma_to_text.py wave.vrma --features-only --features-out wave.npy
+python vrma_to_text.py wave.npy
+```
+
+- `--json` はバージョン，fps，フレーム数，次元数，モード，デバイス，区間ごとの開始・終了秒，トークン，説明文，長さ上限で打ち切られたかを出力します．トークンのみの場合は説明文と打ち切りフラグを省きます．
+- `--features-only` はモデル不要です．`--features-out` は未正規化の20fps，形状 (T, 263) のNumPy配列を新規保存します．既存ファイルは上書きしません．入力の .npy も同じ未正規化形式です．
+- 長い動作は196フレーム（9.8秒）以下のほぼ均等な区間に分割し，各区間を独立して説明します．4の倍数に足りない分は末尾の特徴を複製します．区間をまたぐ動作は説明が途切れます．
+
+## REST API
+
+通常版を常駐させるには，仮想環境にAPI用パッケージを追加してサーバーを起動します．
+
+```bash
+python -m pip install -r requirements-api.txt
+python -m vrma_to_text.server
+```
+
+既定の接続先は `http://127.0.0.1:28002` です．起動が完了したら別の端末でリポジトリ直下に移動し，次のコマンドを実行します．
+
+```bash
 curl -fsS http://127.0.0.1:28002/health
 curl -fsS -F file=@wave.vrma http://127.0.0.1:28002/v1/motions/describe
+```
+
+詳細版も使う場合は，CLIの手順でM2DTを取得し，サーバーを停止して `python -m vrma_to_text.server --mode both` で起動し直します．詳細版だけを常駐させる場合は `--mode m2dt` を指定します．
+
+```bash
 curl -fsS -F file=@wave.vrma -F detailed=true http://127.0.0.1:28002/v1/motions/describe
 ```
 
@@ -32,14 +90,15 @@ POSTはmultipart/form-dataで，fileが必須，detailedの既定値はfalseで�
 
 1ファイル16 MiB，60秒までです．一時ファイルは変換後に削除します．実行は1件ずつ，実行中を含めて最大4件です．満杯なら429，未ロードのモードは409，サイズ超過は413，拡張子違いは415，形式不正や時間超過は422です．
 
+### 別のマシンからの接続
+
 別マシンから呼び出す場合はサーバーとクライアントに同じ `VRMA_TO_TEXT_API_KEY` を設定してください．サーバーは `--host 0.0.0.0` 指定時にキーを必須とし，全ルートで `Authorization: Bearer ...` を検証します．curlには `-H "Authorization: Bearer $VRMA_TO_TEXT_API_KEY"` を追加します．認証時はドキュメントも保護されます．HTTP自体は暗号化されないため，信頼できるネットワーク内で使うかTLS終端を用意してください．
 
-## LLMのFunction Calling
+## Function Calling
 
-同梱クライアントがOpenAI互換Chat Completionsに `describe_motion` を登録します．LLMのツール要求を受けるとクライアントが指定済みのVRMAを解析APIに送信し，結果をtoolメッセージとしてLLMに返します．VRMAやローカルパスはLLMに送りません．ファイル名をツール引数として受け付けず，1回の対話で解析は1回です．質問と英文の解析結果は指定したLLMに渡ります．
+REST APIを起動した状態で，別の端末から同梱のクライアントを実行します．以下のURLとモデルIDは利用環境に合わせて変更してください．認証が不要ならAPIキーの入力と設定は省略できます．
 
 ```bash
-cd ~/Downloads/vrma-to-text
 source .venv/bin/activate
 export OPENAI_BASE_URL=http://127.0.0.1:28765/v1
 export OPENAI_MODEL='利用するモデルID'
@@ -50,35 +109,18 @@ python -m vrma_to_text.llm wave.vrma
 python -m vrma_to_text.llm wave.vrma 'どちらの手を動かしている？'
 ```
 
+同梱クライアントがOpenAI互換Chat Completionsに `describe_motion` を登録します．LLMのツール要求を受けるとクライアントが指定済みのVRMAを解析APIに送信し，結果をtoolメッセージとしてLLMに返します．VRMAやローカルパスはLLMに送りません．ファイル名をツール引数として受け付けず，1回の対話で解析は1回です．質問と英文の解析結果は指定したLLMに渡ります．
+
 OPENAI_BASE_URL は /v1 までを指定します．Ollamaの場合は環境に合わせて例として http://127.0.0.1:21434/v1 を指定できます．モデルIDは /v1/models の一覧から選びます．ツール呼び出しをサポートするモデルとサーバー設定が必要です．モデルが呼び出しを返さない場合は解析せずエラーとします．解析先は `VRMA_TO_TEXT_URL` または `--motion-url` で設定します（既定 http://127.0.0.1:28002，/v1 なし）．詳細版は `--detailed` を付けます．
 
-v0.5.0は選択したファイルを解析します．FusionVRMからの自動録画や，Gatewayへのツールの永続登録は行いません．実モデルのHTTP推論と，模擬Chat Completionsサーバーとの往復を確認しました．実際のLLMによるツール選択と日本語回答は環境依存です．
+クライアントは選択したファイルを解析します．FusionVRMからの自動録画や，Gatewayへのツールの永続登録は行いません．実モデルのHTTP推論と，模擬Chat Completionsサーバーとの往復を確認しました．実際のLLMによるツール選択と日本語回答は環境依存です．
 
-## 起動
+## モデルの管理
 
-Linux，Python 3.12を想定します．ZIPを展開して実行します．
+両方のモデルをまとめて取得し，ファイルの整合性を確認できます．
 
 ```bash
-cd vrma-to-text
-python3.12 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cpu
-python -m pip install -r requirements.txt
 python -m vrma_to_text.weights
-python vrma_to_text.py wave.vrma
-python vrma_to_text.py wave.vrma --detailed
-```
-
-CUDAを使う場合は上記のCPU版torchの行を，環境に対応した[PyTorchのインストールコマンド](https://pytorch.org/get-started/locally/)に置き換えます．既定はCUDAが利用可能ならCUDA，それ以外はCPUです．`--device cpu` または `--device cuda` でも指定できます．動作確認はLinux x86_64，Python 3.12，PyTorch 2.8.0+cpu，Transformers 4.57.3です．CUDA実機は未検証です．
-
-### モデルの準備
-
-初回の取得にはGoogle DriveとHugging Faceへの接続が必要です．両モデルを合わせて約1.87 GB，通常版のみで約0.97 GBです．PyTorch等の容量は別です．取得後はローカルファイルのみで推論できます．
-
-```bash
-python -m vrma_to_text.weights --mode m2t
-python -m vrma_to_text.weights --mode m2dt
 python -m vrma_to_text.weights --check
 ```
 
@@ -86,30 +128,6 @@ python -m vrma_to_text.weights --check
 - `--mode vq` でVQ-VAEと正規化統計量だけを取得します．`--check` は既定で全ファイルを照合するため，一部のみ取得した場合は同じ `--mode` を指定してください．
 - SHA-256の一覧は `vrma_to_text/weights.json` です．再実行時は一致するファイルを再利用します．通信が途切れた場合は再実行してください．既存ファイルが不一致の場合に限り，`--force` で再取得・置換できます．取得元が更新されて照合できない場合は停止します．
 - Google Driveの制限でダウンロードできない場合は，[配布ZIP](https://drive.google.com/file/d/1tOw9wiu6jkzBy-bLe2iy47KAjE50DgjP/view)の `pretrained_vqvae/t2m.pth` を `models/pretrained_vqvae/t2m.pth` に置き，取得コマンドを再実行してください．
-
-## 使い方と実測例
-
-```bash
-python vrma_to_text.py wave.vrma
-python vrma_to_text.py wave.vrma --detailed --json
-python vrma_to_text.py wave.vrma --tokens-only
-python vrma_to_text.py wave.vrma --features-only --features-out wave.npy
-python vrma_to_text.py wave.npy
-```
-
-同梱の `wave.vrma` は右手を振って下ろす4秒の合成動作です．`make_sample.py` から生成しました．ファイル名はモデルへ渡しません．通常版のCPU出力は次の通りです．
-
-> a person is waving their right hand and then puts it back down
-
-詳細版の先頭は次の通りです．
-
-> Raise your right arm to shoulder level and bend your right elbow. Move your left hand to your left thigh.
-
-詳細版では左手を動かしていないのに同様の指示が繰り返されました．左右，姿勢，順序の誤りもあり得ます．概略の読み取りには通常版を推奨します．詳細版の改行はモデルが生成した区切りで，時刻や関節の実測値を表しません．`<Motionless>` は静止を示すモデル出力です．
-
-- `--json` はバージョン，fps，フレーム数，次元数，モード，デバイス，区間ごとの開始・終了秒，トークン，説明文，長さ上限で打ち切られたかを出力します．トークンのみの場合は説明文と打ち切りフラグを省きます．
-- `--features-only` はモデル不要です．`--features-out` は未正規化の20fps，形状 (T, 263) のNumPy配列を新規保存します．既存ファイルは上書きしません．入力の .npy も同じ未正規化形式です．
-- 長い動作は196フレーム（9.8秒）以下のほぼ均等な区間に分割し，各区間を独立して説明します．4の倍数に足りない分は末尾の特徴を複製します．区間をまたぐ動作は説明が途切れます．
 
 ## 変換と検証範囲
 
