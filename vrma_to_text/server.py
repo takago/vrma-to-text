@@ -22,6 +22,7 @@ from . import __version__
 from .features import convert
 from .model import Captioner
 from .weights import DEFAULT
+from .streaming import register_streams
 
 LIMIT = 16 * 1024**2
 MAX_REQUEST = LIMIT + 65536
@@ -169,6 +170,7 @@ def create_app(models=DEFAULT, device="auto", mode="m2t", key=None):
             LOG.exception("Captioning failed")
             raise HTTPException(500, "Captioning failed") from exc
 
+    register_streams(app, engines, pool, capacity, key, LIMIT)
     return app
 
 

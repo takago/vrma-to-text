@@ -10,6 +10,7 @@ VRMアニメーション（`.vrma`）を読み取り，身体の動きを英語�
 |---|---|
 | ファイルを1本ずつ解析する | [CLI](#cli) |
 | モデルを常駐させて繰り返し解析する | [REST API](#rest-api) |
+| 動作を連続で解析する | [SSEとWebSocket](#ストリーム解析) |
 | 動きについて日本語で質問する | [Function Calling](#function-calling) |
 
 CLIとREST APIは単独で使えます．Function Callingを使う場合のみ，別途OpenAI互換のLLMが必要です．
@@ -94,6 +95,58 @@ POSTはmultipart/form-dataで，fileが必須，detailedの既定値はfalseで�
 
 別マシンから呼び出す場合はサーバーとクライアントに同じ `VRMA_TO_TEXT_API_KEY` を設定してください．サーバーは `--host 0.0.0.0` 指定時にキーを必須とし，全ルートで `Authorization: Bearer ...` を検証します．curlには `-H "Authorization: Bearer $VRMA_TO_TEXT_API_KEY"` を追加します．認証時はドキュメントも保護されます．HTTP自体は暗号化されないため，信頼できるネットワーク内で使うかTLS終端を用意してください．
 
+## ストリーム解析
+
+同じREST APIサーバーで利用できます．導入済みの環境でも `python -m pip install -r requirements-api.txt` を実行してからサーバーを再起動してください．既定はM2Tです．詳細版には `--mode both` で起動して `detailed=true` を指定します．
+
+| 入力 | 方式 | エンドポイント |
+|---|---|---|
+| 完成したVRMAをまとめて解析 | 通常のHTTP応答 | `POST /v1/motions/describe` |
+| 完成したVRMAから区間ごとに結果を取得 | SSE | `POST /v1/motions/stream` |
+| 時間順に届くVRMAを連続解析 | WebSocket | `/v1/motions/realtime` |
+
+### 共通の解析設定
+
+20fpsにそろえた関節位置を保持し，区間ごとにモデルの入力を作り直します．モデルの再学習は不要です．同じ区間から複数の文を生成することや，前後で説明が変わることがあります．
+
+- `window` は解析する直近の秒数（既定4），`hop` は何秒おきに解析するか（既定2）です．0.05秒刻みで `0.2 ≤ hop ≤ window ≤ 9.8` を指定できます．短い区間では認識精度が落ちることがあります．
+- 既定では0〜2秒，0〜4秒，2〜6秒と進みます．6.5秒で終了すると最後に2.5〜6.5秒も解析します．重複は `window - hop` 秒です．通常の間隔に満たない末尾は重複が増えます．
+- `start` と `end` は入力開始からの秒数です．文を生成した時刻や，動作そのものの開始・終了時刻ではありません．`truncated` は出力長上限に達したことを示します．
+
+### SSEでファイルを解析
+
+```bash
+curl -fsSN -F file=@wave.vrma -F window=4 -F hop=2 \
+  http://127.0.0.1:28002/v1/motions/stream
+```
+
+16 MiB，600秒までのファイルを受信してから解析し，結果ができた区間から順番に送ります．各イベントは `data: {"type":"caption","start":0.0,"end":2.0,"text":"...","truncated":false}` の形式です．正常終了は `data: [DONE]`，応答開始後の失敗は `type=error` です．プロキシを挟む場合は応答のバッファリングとタイムアウト設定を確認してください．
+
+### WebSocketで動作を連続送信
+
+別の端末で仮想環境を有効にして実行します．引数なしでは同梱サンプルと同じ動きを2秒ずつのVRMAに分けて送信します．
+
+```bash
+python realtime_client.py
+```
+
+手持ちの連続するクリップを待ち時間なしで全区間解析する例です．
+
+```bash
+python realtime_client.py --interval 0 \
+  --url 'ws://127.0.0.1:28002/v1/motions/realtime?window=4&hop=2&policy=all' \
+  part01.vrma part02.vrma part03.vrma
+```
+
+1. 接続後に `type=ready` を待ちます．設定はURLのクエリに指定します．認証時は接続ヘッダーにBearerキーを付けます．同梱クライアントは `VRMA_TO_TEXT_API_KEY` を参照します．Originヘッダー付きのブラウザー接続は拒否します．
+2. バイナリメッセージ1件につき単独で再生できるVRMAを1本送ります（各16 MiB，10秒以内）．ファイルのバイト列を途中で切った断片には対応しません．各チャンクは時刻0から始め，前の終端姿勢と次の先頭姿勢を一致させてください．腰の移動は同じ座標系で連続させます．重複する境界姿勢は1回だけ使います．時刻は各クリップを20fpsに丸めて積算します．
+3. 送信と並行して `type=caption` のJSONを受信します．`policy=latest`（既定）は実行中の推論を続け，待機中の解析区間を最新の1件に置き換えます．入力姿勢の履歴は保持します．`policy=all` は待機枠が空くまで受信を待ち，全区間を順番に返します．
+4. 終了時はテキストメッセージ `{"type":"end"}` を送り，`{"type":"done","duration":4.0,"skipped":0}` を受け取るまで接続を維持します．skippedは省略した待機区間数です．途中切断時は端数を解析しません．不正な入力や120秒の入力待ちでエラー終了します．再接続時は履歴をリセットします．
+
+text-to-vrmaのNDJSONに含まれる途中の `chunk` は関節トラックのJSONです．WebSocketへそのまま送ることはできません．完成版を使う場合は `final.vrma_base64` をデコードして通常のRESTまたはSSEに渡します．
+
+通常のREST要求とストリームは合計4枠を共有します．接続中のストリームは各1枠を使い，推論は全方式を通して1件ずつ実行します．同梱のLLMクライアントは従来の単発解析を使います．
+
 ## Function Calling
 
 REST APIを起動した状態で，別の端末から同梱のクライアントを実行します．以下のURLとモデルIDは利用環境に合わせて変更してください．認証が不要ならAPIキーの入力と設定は省略できます．
@@ -152,7 +205,7 @@ python -m pytest -q
 TEST_MODELS=./models python -m pytest -q
 ```
 
-前者はモデル不要の16件，後者はCPU上の実モデル2件を加えた18件です．
+前者はモデル不要の26件，後者はCPU上の実モデル2件を加えた28件です．
 
 ## 配布元と利用条件
 

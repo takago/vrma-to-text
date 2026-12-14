@@ -11,7 +11,7 @@ from vrma_to_text.features import OFFSETS, PARENT
 from vrma_to_text.vrma import BONES
 
 
-def sample():
+def sample(first=0, last=80):
     nodes = []
     for i, name in enumerate(BONES):
         node = {"name": name, "translation": OFFSETS[i].tolist() if i else [0, 0.97, 0]}
@@ -36,9 +36,9 @@ def sample():
         )
         return len(accessors) - 1
 
-    t = np.arange(81) / 20
-    clock = track(t, "SCALAR")
-    accessors[clock].update(min=[0], max=[4])
+    t = np.arange(first, last + 1) / 20
+    clock = track(t - t[0], "SCALAR")
+    accessors[clock].update(min=[0], max=[(last - first) / 20])
     raised = np.clip(np.minimum(t, 4 - t) * 1.6, 0, 1)
     for bone, angle in [
         ("leftUpperArm", np.full_like(t, -82)),

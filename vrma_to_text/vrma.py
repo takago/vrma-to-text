@@ -111,7 +111,7 @@ def _sample(t, values, mode, grid, rotation):
     )
 
 
-def read_motion(path):
+def read_motion(path, max_seconds=600):
     doc, buf = _glb(path)
     bones = doc["extensions"]["VRMC_vrm_animation"]["humanoid"]["humanBones"]
     nodes = doc["nodes"]
@@ -143,8 +143,8 @@ def read_motion(path):
             raise ValueError("expected increasing key times")
         tracks[bone, prop] = t, s
     end = max((t[-1] for t, _ in tracks.values()), default=0)
-    if not 0.05 - 1e-7 <= end <= 600:
-        raise ValueError("expected body motion of 0.05 to 600 seconds")
+    if not 0.05 - 1e-7 <= end <= max_seconds:
+        raise ValueError(f"expected body motion of 0.05 to {max_seconds} seconds")
     grid = np.arange(round(end * 20) + 1) / 20
     root = np.tile(rest, (len(grid), 1))
     matrices = np.tile(np.eye(3), (len(grid), len(BONES), 1, 1))
