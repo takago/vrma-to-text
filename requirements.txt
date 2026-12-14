@@ -1,0 +1,7 @@
+numpy>=1.26,<3
+scipy>=1.13,<2
+torch>=2.6,<3
+transformers==4.57.3
+sentencepiece>=0.2,<0.3
+requests>=2.32,<3
+gdown>=5.2,<7

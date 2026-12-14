@@ -1,0 +1,19 @@
+{
+  "pretrained_vqvae/t2m.pth": "7e8c286d49991f7fc4596434a6eca508e5f1321056fb8f2c11385d89dfe55142",
+  "mean.npy": "0bdb5ba69a3a9e34d71990db15bc535ebc024c8d95ddb5574196f96058faa7d3",
+  "std.npy": "6a5f7d60301c9465972fc225f8ad0ee8f957e7720431189123eb6d15873a9557",
+  "m2t/added_tokens.json": "fd8ffd1eac6ea9d5a2d3f2c771222c1fdfaac17bf34e56cec913553845a494ae",
+  "m2t/config.json": "ef6ec68ef2ff2b9793cea628ddb9fe74109cc6ba7fbf64dd50cf83d657c4f729",
+  "m2t/generation_config.json": "e38c2999008028f9671d81a4b19ea437dfdc234bccc214973f9d60f2467f88e3",
+  "m2t/pytorch_model.bin": "f631d02289e1ecdb037c42075abd33a3e7eb42e5ba103080980ffb010e024e4b",
+  "m2t/special_tokens_map.json": "5c87151ef0f72a99d1f766a4c418bd2a1f90aaa30a8e22fe5eca9641daebb64f",
+  "m2t/spiece.model": "d60acb128cf7b7f2536e8f38a5b18a05535c9e14c7a355904270e15b0945ea86",
+  "m2t/tokenizer_config.json": "cad12efc2a1d4852e5dfc61b0ba42e23fd8838fc4f10322e7f3bbed71eb5709e",
+  "m2dt/added_tokens.json": "fd8ffd1eac6ea9d5a2d3f2c771222c1fdfaac17bf34e56cec913553845a494ae",
+  "m2dt/config.json": "ef6ec68ef2ff2b9793cea628ddb9fe74109cc6ba7fbf64dd50cf83d657c4f729",
+  "m2dt/generation_config.json": "e38c2999008028f9671d81a4b19ea437dfdc234bccc214973f9d60f2467f88e3",
+  "m2dt/pytorch_model.bin": "9e3d5d71c8e6b467f9056352f2f6e64d03209978ed17e83dc2df744df006f3df",
+  "m2dt/special_tokens_map.json": "5c87151ef0f72a99d1f766a4c418bd2a1f90aaa30a8e22fe5eca9641daebb64f",
+  "m2dt/spiece.model": "d60acb128cf7b7f2536e8f38a5b18a05535c9e14c7a355904270e15b0945ea86",
+  "m2dt/tokenizer_config.json": "cad12efc2a1d4852e5dfc61b0ba42e23fd8838fc4f10322e7f3bbed71eb5709e"
+}
