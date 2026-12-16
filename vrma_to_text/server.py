@@ -133,7 +133,7 @@ def create_app(models=DEFAULT, device="auto", mode="m2t", key=None, internal=Fal
                 )
             yield
         finally:
-            pool.shutdown(wait=True, cancel_futures=True)
+            await asyncio.to_thread(pool.shutdown, wait=True, cancel_futures=True)
             engines.clear()
 
     app = FastAPI(title="vrma-to-text", version=__version__, lifespan=lifespan)

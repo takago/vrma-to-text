@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Literal
 
 import numpy as np
+from anyio import CancelScope
 from fastapi import (
     Depends,
     Form,
@@ -19,6 +20,7 @@ from fastapi import (
 )
 from fastapi.responses import StreamingResponse
 
+from .executor import run_reserved
 from .features import features, positions
 from .vrma import read_motion
 
@@ -143,14 +145,13 @@ class Live:
         finally:
             for task in tasks:
                 task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+            with CancelScope(shield=True):
+                await asyncio.gather(*tasks, return_exceptions=True)
 
 
 def register_streams(app, engines, pool, capacity, key, limit):
     async def predict(engine, item):
-        return await asyncio.get_running_loop().run_in_executor(
-            pool, caption, engine, item
-        )
+        return await run_reserved(pool, caption, engine, item)
 
     async def reserve():
         if capacity.locked():
