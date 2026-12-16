@@ -23,6 +23,7 @@ from .features import convert
 from .model import Captioner
 from .weights import DEFAULT
 from .streaming import register_streams
+from .executor import run_reserved
 
 LIMIT = 16 * 1024**2
 MAX_REQUEST = LIMIT + 65536
@@ -166,25 +167,17 @@ def create_app(models=DEFAULT, device="auto", mode="m2t", key=None, internal=Fal
             raise HTTPException(
                 429, "Inference queue full", headers={"Retry-After": "2"}
             )
-        await capacity.acquire()
-        try:
+        async with capacity:
             data = await file.read(LIMIT + 1)
             if len(data) > LIMIT:
                 raise HTTPException(413, "Maximum file size is 16 MiB")
-            task = asyncio.get_running_loop().run_in_executor(
-                pool, describe, engines[name], data, detailed
-            )
-        except BaseException:
-            capacity.release()
-            raise
-        task.add_done_callback(lambda _: capacity.release())
-        try:
-            return await asyncio.shield(task)
-        except HTTPException:
-            raise
-        except Exception as exc:
-            LOG.exception("Captioning failed")
-            raise HTTPException(500, "Captioning failed") from exc
+            try:
+                return await run_reserved(pool, describe, engines[name], data, detailed)
+            except HTTPException:
+                raise
+            except Exception as exc:
+                LOG.exception("Captioning failed")
+                raise HTTPException(500, "Captioning failed") from exc
 
     register_streams(app, engines, pool, capacity, key, LIMIT)
     return app
