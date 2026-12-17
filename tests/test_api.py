@@ -153,3 +153,12 @@ def test_internal_mode(monkeypatch):
             ws.send_json({"type": "end"})
             assert ws.receive_json()["type"] == "done"
             assert ws.receive()["code"] == 1000
+
+
+def test_direct_positions(api):
+    from vrma_to_text.features import positions
+    from vrma_to_text.vrma import read_motion
+    p=positions(*read_motion(WAVE))
+    r=api.post('/v1/motions/describe-poses',json={'positions':p.tolist()},headers={'Authorization':'Bearer key'})
+    assert r.status_code==200 and r.json()['text']=='wave'
+    assert api.post('/v1/motions/describe-poses',json={'positions':[]},headers={'Authorization':'Bearer key'}).status_code==422

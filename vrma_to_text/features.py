@@ -127,3 +127,15 @@ def convert(path):
     ):
         raise ValueError("expected 1..12000 finite rows of 263 features")
     return x
+
+
+def from_live_positions(p):
+    """Adapt body positions in a 0.9m rest-hip scale to the existing fixed model skeleton."""
+    p=np.asarray(p,dtype=float)
+    if p.ndim!=3 or p.shape[1:]!=(22,3) or not np.isfinite(p).all():raise ValueError('Invalid live positions')
+    out=np.empty_like(p);out[:,0]=p[:,0]*(.97/.9)
+    for j in range(1,22):
+        parent=PARENT[j];v=p[:,j]-p[:,parent];length=np.linalg.norm(v,axis=1,keepdims=True)
+        if np.any(length<1e-6):raise ValueError('Degenerate live bone')
+        out[:,j]=out[:,parent]+v/length*np.linalg.norm(OFFSETS[j])
+    return out

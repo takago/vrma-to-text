@@ -19,7 +19,8 @@ from pydantic import BaseModel
 from starlette.datastructures import Headers
 
 from . import __version__
-from .features import convert
+from .features import convert, features, from_live_positions
+import numpy as np
 from .model import Captioner
 from .weights import DEFAULT
 from .streaming import register_streams
@@ -178,6 +179,25 @@ def create_app(models=DEFAULT, device="auto", mode="m2t", key=None, internal=Fal
             except Exception as exc:
                 LOG.exception("Captioning failed")
                 raise HTTPException(500, "Captioning failed") from exc
+
+    @app.post("/v1/motions/describe-poses")
+    async def describe_poses(body: dict):
+        # Fixed model-adapter order: vrma.BONES. Sampled at 20 Hz by the Engine.
+        detailed=body.get("detailed",False)
+        if type(detailed) is not bool: raise HTTPException(422,"Invalid detailed flag")
+        engine=engines.get("m2dt" if detailed else "m2t")
+        if engine is None: raise HTTPException(409,"Model not loaded")
+        try:
+            poses=np.asarray(body["positions"],dtype=np.float64)
+            if poses.ndim!=3 or poses.shape[1:]!=(22,3) or not 5<=len(poses)<=197 or not np.isfinite(poses).all() or np.max(np.abs(poses))>10000:
+                raise ValueError()
+            x=features(from_live_positions(poses))
+            if not np.isfinite(x).all(): raise ValueError()
+        except (ValueError,KeyError,TypeError): raise HTTPException(422,"Invalid joint position window")
+        if capacity.locked(): raise HTTPException(429,"Inference queue full")
+        async with capacity:
+            rows=await run_reserved(pool,engine.run,x)
+        return {"text":"\n".join(row["text"] for row in rows),"segments":[{k:v for k,v in row.items() if k!="tokens"} for row in rows]}
 
     register_streams(app, engines, pool, capacity, key, LIMIT)
     return app

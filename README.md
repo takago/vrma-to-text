@@ -314,3 +314,7 @@ TEST_MODELS=./models python -m pytest -q
 - [MG-MotionLLM](https://github.com/BizhuWu/MG-MotionLLM) の公開VQ-VAEと入出力規約を利用します．別配布のT2M-GPTのnet_best_fid.pthはエンコーダー・コードブックのハッシュが異なるため使用しません．
 - [M2T](https://huggingface.co/wbz0505/m2t-ft-from-GSPretrained-base) と [M2DT](https://huggingface.co/wbz0505/m2dt-ft-from-GSPretrained-base) から推論に必要なファイルを取得します．
 - [T2M-GPT](https://huggingface.co/vumichien/T2M-GPT/tree/main/meta) から取得するmean.npyとstd.npyは，MG-MotionLLMの評価用アーカイブ内のt2m/VQVAEV3_CB1024_CMT_H1024_NRES3/metaとSHA-256で一致を確認しました．
+
+## v0.9.0 — VRMAを経由しない認識入力
+
+`POST /v1/motions/describe-poses` はEngineの姿勢履歴を受け付けます．JSONの `positions` は20 FPS，形状 `[5..197,22,3]`，関節順は `vrma_to_text.vrma.BONES`，0.9m基準の腰高さに正規化した座標です．オプションの `detailed` でモデルを選択できます．既存のHumanML3D固定骨格への変換と特徴量抽出，推論予約を共用します．従来のファイル/SSE/WebSocket APIも維持しています．連続認識の窓管理と最新優先制御はVRM-Motion-Engine v0.11.0が担当します．
